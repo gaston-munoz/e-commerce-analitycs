@@ -1,0 +1,10 @@
+.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+tests
+.env
+ideas.md
+design.md
+system_requiriments.md

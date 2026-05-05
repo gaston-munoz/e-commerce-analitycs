@@ -1,0 +1,93 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: analytics
+      POSTGRES_PASSWORD: analytics
+      POSTGRES_DB: analytics
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analytics -d analytics"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ingestion-api:
+    build: .
+    environment:
+      POSTGRES_DSN: ${POSTGRES_DSN}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      BROKER: ${BROKER}
+      LOG_LEVEL: ${LOG_LEVEL}
+    command: ["python", "-m", "ingestion.main"]
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  event-consumer:
+    build: .
+    environment:
+      POSTGRES_DSN: ${POSTGRES_DSN}
+      RABBITMQ_URL: ${RABBITMQ_URL}
+      BROKER: ${BROKER}
+      LOG_LEVEL: ${LOG_LEVEL}
+    command: ["python", "-m", "event_consumer.main"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  identity-worker:
+    build: .
+    environment:
+      POSTGRES_DSN: ${POSTGRES_DSN}
+      LOG_LEVEL: ${LOG_LEVEL}
+    command: ["python", "-m", "identity_resolution.main"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  aggregation-worker:
+    build: .
+    environment:
+      POSTGRES_DSN: ${POSTGRES_DSN}
+      LOG_LEVEL: ${LOG_LEVEL}
+    command: ["python", "-m", "aggregation.main"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  reporting-api:
+    build: .
+    environment:
+      POSTGRES_DSN: ${POSTGRES_DSN}
+      LOG_LEVEL: ${LOG_LEVEL}
+    command: ["python", "-m", "reporting.main"]
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata: {}
